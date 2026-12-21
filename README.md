@@ -219,6 +219,13 @@ The rule behind the last two rows: a different food word after the match (tortil
 
 **Staples.** Things in Settings → Staples (salt, pepper and water by default) never count as missing, and that includes variants like "kosher salt" and "freshly ground black pepper", but not "bell pepper".
 
+## API keys (for other programs)
+
+Another program, like a home assistant, can use Pantry's API with a key instead of a sign-in.
+- **Make one:** Settings → API keys → name it after the program → **Make a key**. Copy it then: only a fingerprint (SHA-256) is stored, so it can't be shown again.
+- **Use it:** send `Authorization: Bearer pk_…` with each request to `/api/…`. The program acts as the person who made the key: history shows their name. It doesn't need the `X-Requested-With` header, because no cookie is involved.
+- **Revoke it:** Settings → API keys → **Revoke**. An admin can see and revoke everyone's keys.
+
 ## Where your data lives
 
 | Install | Data folder |

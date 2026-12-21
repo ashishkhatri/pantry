@@ -1,6 +1,7 @@
 """Flask web app: JSON API under /api plus the single-page PWA in static/."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -171,6 +172,14 @@ def create_app(db_path=None, start_background: bool = True) -> Flask:
         if not request.path.startswith("/api/"):
             return None
         g.user = None
+        auth = request.headers.get("Authorization", "")
+        if auth.lower().startswith("bearer "):
+            # Another program, with an API key (Settings > API keys). It acts as the person who made
+            # the key. No cookie is involved, so a cross-site request can't carry it: no CSRF check.
+            g.user = _user_for_key(auth[7:].strip())
+            if not g.user:
+                return jsonify(error="That API key isn't valid."), 401
+            return None
         if "uid" in session:
             g.user = con().execute("SELECT id, name, is_admin FROM users WHERE id = ?", (session["uid"],)).fetchone()
         if request.path in PUBLIC_API:
@@ -181,6 +190,18 @@ def create_app(db_path=None, start_background: bool = True) -> Flask:
         if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("X-Requested-With") != "pantry":
             return jsonify(error="Missing X-Requested-With header."), 400
         return None
+
+    def _user_for_key(key: str):
+        if not key.startswith("pk_"):
+            return None
+        c = con()
+        row = c.execute("SELECT k.id, u.id AS uid, u.name, u.is_admin FROM api_keys k JOIN users u ON u.id = k.user_id "
+                        "WHERE k.key_hash = ?", (hashlib.sha256(key.encode()).hexdigest(),)).fetchone()
+        if not row:
+            return None
+        with c:
+            c.execute("UPDATE api_keys SET last_used_at = datetime('now') WHERE id = ?", (row["id"],))
+        return {"id": row["uid"], "name": row["name"], "is_admin": row["is_admin"]}
 
     def _login(user_id):
         session.clear()
@@ -236,6 +257,42 @@ def create_app(db_path=None, start_background: bool = True) -> Flask:
     @app.post("/api/logout")
     def logout():
         session.clear()
+        return jsonify(ok=True)
+
+    # ---------------- API keys ----------------
+
+    @app.get("/api/keys")
+    def keys_list():
+        """Your keys (an admin sees everyone's)."""
+        sql = ("SELECT k.id, k.name, k.prefix, k.created_at, k.last_used_at, u.name AS user FROM api_keys k "
+               "JOIN users u ON u.id = k.user_id")
+        rows = con().execute(sql + (" ORDER BY k.id" if g.user["is_admin"] else " WHERE k.user_id = ? ORDER BY k.id"),
+                             () if g.user["is_admin"] else (uid(),)).fetchall()
+        return jsonify(keys=[dict(r) for r in rows])
+
+    @app.post("/api/keys")
+    def keys_add():
+        """A new key, acting as you. The key is in this response only."""
+        name = " ".join((body().get("name") or "").split())[:60]
+        if not name:
+            raise ApiError("Give the key a name, like the program that will use it.")
+        key = "pk_" + secrets.token_urlsafe(32)
+        c = con()
+        with c:
+            kid = c.execute("INSERT INTO api_keys(user_id, name, key_hash, prefix) VALUES (?, ?, ?, ?)",
+                            (uid(), name, hashlib.sha256(key.encode()).hexdigest(), key[:7])).lastrowid
+        return jsonify(id=kid, name=name, key=key)
+
+    @app.delete("/api/keys/<int:key_id>")
+    def keys_delete(key_id):
+        c = con()
+        row = c.execute("SELECT user_id FROM api_keys WHERE id = ?", (key_id,)).fetchone()
+        if not row:
+            raise ApiError("No such key.", 404)
+        if row["user_id"] != uid():
+            admin_only()
+        with c:
+            c.execute("DELETE FROM api_keys WHERE id = ?", (key_id,))
         return jsonify(ok=True)
 
     @app.get("/api/users")

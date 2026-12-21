@@ -87,6 +87,41 @@ class AuthTests(Base):
         self.assertEqual(r.status_code, 429)
 
 
+class ApiKeyTests(Base):
+    def test_a_program_uses_the_api_with_a_key(self):
+        self.login()
+        made = self.post("/api/keys", {"name": "Jarvis"})
+        key = made["key"]
+        self.assertTrue(key.startswith("pk_"))
+        self.post("/api/logout")
+        other = self.app.test_client()                      # no cookie: just the key
+        auth = {"Authorization": "Bearer " + key}
+        self.assertEqual(other.get("/api/summary", headers=auth).status_code, 200)
+        r = other.post("/api/items", json={"product": {"name": "Eggs"}, "location": "fridge"}, headers=auth)
+        self.assertEqual(r.status_code, 200, r.json)        # no X-Requested-With needed with a key
+        self.assertEqual(other.get("/api/summary", headers={"Authorization": "Bearer pk_wrong"}).status_code, 401)
+        con = self.con()
+        stored = con.execute("SELECT key_hash, prefix, last_used_at FROM api_keys").fetchone()
+        con.close()
+        self.assertNotEqual(stored["key_hash"], key)        # only a hash is kept
+        self.assertTrue(stored["last_used_at"])
+        self.post("/api/login", {"name": "Ashish", "password": "correct horse"})
+        keys = self.c.get("/api/keys").json["keys"]
+        self.assertEqual([k["name"] for k in keys], ["Jarvis"])
+        self.assertNotIn("key", keys[0])                     # never shown again
+        self.c.delete(f"/api/keys/{made['id']}", headers=H)
+        self.assertEqual(other.get("/api/summary", headers=auth).status_code, 401)
+
+    def test_someone_else_cant_revoke_your_key(self):
+        self.login()
+        self.post("/api/users", {"name": "Priya", "password": "another one"})
+        made = self.post("/api/keys", {"name": "Jarvis"})
+        self.post("/api/logout")
+        self.post("/api/login", {"name": "priya", "password": "another one"})
+        self.assertEqual(self.c.get("/api/keys").json["keys"], [])
+        self.assertEqual(self.c.delete(f"/api/keys/{made['id']}", headers=H).status_code, 403)
+
+
 class ShelfTests(unittest.TestCase):
     def test_guess_category(self):
         cases = {"Whole Milk 1 gal": "milk", "Peanut Butter Creamy": "nut_butter", "Black Beans 15 oz": "canned",

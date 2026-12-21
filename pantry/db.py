@@ -156,6 +156,19 @@ MIGRATIONS = {
     -- or you; recipes match against it instead of the product name.
     ALTER TABLE products ADD COLUMN ingredient_name TEXT;
     """,
+    5: """
+    -- Keys for other programs (e.g. a home assistant) to use the API as a person. Only a SHA-256 of
+    -- each key is kept; the key itself is shown once, when it's made.
+    CREATE TABLE api_keys (
+        id           INTEGER PRIMARY KEY,
+        user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name         TEXT NOT NULL,
+        key_hash     TEXT NOT NULL UNIQUE,
+        prefix       TEXT NOT NULL,
+        created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+        last_used_at TEXT
+    );
+    """,
 }
 
 DEFAULT_SETTINGS: Dict[str, str] = {

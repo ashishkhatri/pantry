@@ -428,6 +428,17 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px}
       </div>
 
       <div class="card">
+        <h3>API keys</h3>
+        <p class="small muted" style="margin-top:0">For other programs, like a home assistant, to use Pantry as you. A key is shown once, when you make it; keep it secret.</p>
+        <div id="keys-list"></div>
+        <div class="row" style="margin-top:12px">
+          <input type="text" id="new-key" placeholder="What will use it (e.g. Jarvis)" style="flex:1;min-width:160px">
+          <button class="btn" id="key-add">Make a key</button>
+        </div>
+        <div id="key-made" class="small" style="margin-top:10px;display:none"></div>
+      </div>
+
+      <div class="card">
         <h3>Recent activity</h3>
         <div id="history" class="small"></div>
       </div>
@@ -1296,6 +1307,9 @@ async function renderSettings(){
   $('#users-add-row').style.display=ME.user.is_admin?'':'none';
   $$('[data-deluser]').forEach(b=>b.onclick=()=>safe(async()=>{ if(!confirm('Remove this person? Their items stay.')) return; await api('/api/users/'+b.dataset.deluser,{method:'DELETE'}); renderSettings(); }));
   $$('[data-reset]').forEach(b=>b.onclick=()=>safe(async()=>{ const p=prompt('New password (8+ characters):'); if(!p) return; await api('/api/users/password',{json:{user_id:+b.dataset.reset,password:p}}); toast('Password changed.'); }));
+  const {keys}=await api('/api/keys');
+  $('#keys-list').innerHTML=keys.length?keys.map(k=>`<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)"><b>${esc(k.name)}</b><span class="tiny muted">${esc(k.prefix)}… · ${esc(k.user)} · ${k.last_used_at?'last used '+esc(k.last_used_at.slice(0,16)):'never used'}</span><span class="spacer"></span><button class="btn small danger" data-delkey="${k.id}">Revoke</button></div>`).join(''):'<div class="small muted">No keys yet.</div>';
+  $$('[data-delkey]').forEach(b=>b.onclick=()=>safe(async()=>{ if(!confirm('Revoke this key? Whatever uses it stops working.')) return; await api('/api/keys/'+b.dataset.delkey,{method:'DELETE'}); renderSettings(); }));
   $('#version').textContent='Pantry v'+ME.version;
   const {events}=await api('/api/history?limit=25');
   const verb={add:'added',use:'used',discard:'tossed',move:'moved',open:'opened',edit:'restored'};
@@ -1311,6 +1325,7 @@ $('#rc-key').onchange=()=>safe(async()=>{ const k=$('#rc-key').value.trim(); if(
 $('#rc-key-clear').onclick=()=>safe(async()=>{ await api('/api/settings',{method:'PUT',json:{spoonacular_clear:true}}); toast('Removed.'); renderSettings(); });
 $('#staples-save').onclick=()=>safe(async()=>{ await saveGeneral({staples:$('#set-staples').value}); toast('Saved.'); });
 $('#user-add').onclick=()=>safe(async()=>{ await api('/api/users',{json:{name:$('#new-user').value,password:$('#new-pass').value,is_admin:$('#new-admin').checked}}); $('#new-user').value=$('#new-pass').value=''; toast('Added. They can sign in now.'); renderSettings(); });
+$('#key-add').onclick=()=>safe(async()=>{ const r=await api('/api/keys',{json:{name:$('#new-key').value}}); $('#new-key').value=''; const m=$('#key-made'); m.style.display=''; m.innerHTML=`Your key for <b>${esc(r.name)}</b>. Copy it now; it won't be shown again:<div class="row" style="margin-top:6px"><input type="text" readonly value="${esc(r.key)}" style="flex:1;font-family:monospace" onclick="this.select()"></div>`; renderSettings(); });
 $('#pw-save').onclick=()=>safe(async()=>{ await api('/api/users/password',{json:{current:$('#pw-cur').value,password:$('#pw-new').value}}); $('#pw-cur').value=$('#pw-new').value=''; toast('Password changed.'); });
 $('#backup').onclick=()=>safe(async()=>{ const r=await api('/api/backup',{json:{}}); toast('Backed up: '+r.path); });
 
