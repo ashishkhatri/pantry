@@ -81,6 +81,8 @@ cat > /usr/local/bin/pantry-update <<EOF
 curl -fsSL https://raw.githubusercontent.com/$REPO/main/install/linux.sh | PANTRY_PORT=$PORT PANTRY_REPO=$REPO bash
 EOF
 chmod +x /usr/local/bin/pantry-update
+# Also in /usr/bin: shells from 'pct enter' / 'pct exec' don't search /usr/local/bin.
+ln -sf /usr/local/bin/pantry-update /usr/bin/pantry-update
 systemctl daemon-reload
 systemctl enable pantry >/dev/null 2>&1
 systemctl restart pantry
